@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Клан — разбивка на тройки</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #12151c;
+    color: #e6e9ef;
+    min-height: 100vh;
+    padding: 24px;
+  }
+  h1 {
+    font-size: 22px;
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+  .subtitle {
+    font-size: 13px;
+    color: #8a93a6;
+    margin-bottom: 20px;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+  button {
+    background: #1f2532;
+    color: #e6e9ef;
+    border: 1px solid #2e3647;
+    border-radius: 8px;
+    padding: 9px 14px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background .15s, border-color .15s;
+  }
+  button:hover { background: #283042; border-color: #3a4considered; }
+  button.primary { background: #2563eb; border-color: #2563eb; }
+  button.primary:hover { background: #1d4ed8; }
+  button.danger { border-color: #7f1d1d; color: #fca5a5; }
+  button.danger:hover { background: #7f1d1d33; }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 260px 1fr;
+    gap: 20px;
+    align-items: start;
+  }
+  @media (max-width: 800px) {
+    .layout { grid-template-columns: 1fr; }
+  }
+
+  .panel {
+    background: #181d27;
+    border: 1px solid #232a38;
+    border-radius: 12px;
+    padding: 14px;
+  }
+  .panel h2 {
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: #8a93a6;
+    margin-bottom: 12px;
+  }
+
+  .pool {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 60px;
+  }
+
+  .player {
+    background: #232a38;
+    border: 1px solid #2e3647;
+    border-radius: 8px;
+    padding: 9px 12px;
+    font-size: 14px;
+    cursor: grab;
+    user-select: none;
+    transition: background .12s, transform .12s, opacity .12s;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .player:hover { background: #2b3346; }
+  .player.dragging { opacity: .4; cursor: grabbing; }
+  .player .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #4f5b73;
+    flex: 0 0 auto;
+  }
+
+  .teams {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 14px;
+  }
+  .team {
+    background: #181d27;
+    border: 1px solid #232a38;
+    border-radius: 12px;
+    padding: 12px;
+    min-height: 130px;
+    display: flex;
+    flex-direction: column;
+  }
+  .team.drag-over {
+    border-color: #2563eb;
+    background: #1a2338;
+    box-shadow: 0 0 0 1px #2563eb inset;
+  }
+  .team-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+    font-size: 12px;
+    color: #8a93a6;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+  }
+  .team-header .count {
+    background: #232a38;
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 11px;
+  }
+  .team-header .count.full { background: #14532d; color: #86efac; }
+  .team .pool { flex: 1; }
+
+  .dropzone-hint {
+    color: #4b5568;
+    font-size: 13px;
+    text-align: center;
+    padding: 20px 8px;
+    border: 1px dashed #2e3647;
+    border-radius: 8px;
+  }
+
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%) translateY(80px);
+    background: #2563eb;
+    color: #fff;
+    padding: 10px 18px;
+    border-radius: 8px;
+    font-size: 13px;
+    opacity: 0;
+    transition: transform .25s, opacity .25s;
+    pointer-events: none;
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+</style>
+</head>
+<body>
+
+<h1>Список клана</h1>
+<div class="subtitle">Перетаскивай игроков в тройки (drag &amp; drop). Игроков можно перемещать между тройками и обратно в пул.</div>
+
+<div class="toolbar">
+  <button class="primary" id="autoSplit">Разбить на тройки</button>
+  <button id="addTeam">+ Добавить тройку</button>
+  <button id="shuffle">Перемешать пул</button>
+  <button class="danger" id="reset">Сбросить</button>
+</div>
+
+<div class="layout">
+  <div class="panel">
+    <h2>Пул игроков <span id="poolCount" style="color:#4b5568"></span></h2>
+    <div class="pool" id="pool" data-drop="pool"></div>
+  </div>
+
+  <div>
+    <div class="teams" id="teams"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ==== Исходный список клана ====
+const CLAN = [
+  "bamnus", "Bclub", "Abarval", "Acs", "LIDER", "Belozerov",
+  "Flashsun", "Caypon™", "Rāhu", "Cniper", "Eclipse", "Бзь",
+  "Ekzorсist", "Viperrana", "ЖИВЧИК 3000", "N0m4dd", "Murik",
+  "KirGamer", "Billy Nogami", "Коронованный", "攻城研究领域院士",
+  "Pancake", "KotKedi4", "Rhaastaa", "Tragedi9", "Joker", "MyK", "AKIRA"
+];
+
+const TEAM_SIZE = 3;
+
+// ==== Состояние ====
+// pool: массив имён, teams: массив массивов имён
+let pool = [...CLAN];
+let teams = [];
+
+const $pool = document.getElementById('pool');
+const $teams = document.getElementById('teams');
+const $poolCount = document.getElementById('poolCount');
+const $toast = document.getElementById('toast');
+
+let dragData = null; // { name, from: 'pool' | teamIndex }
+
+function toast(msg) {
+  $toast.textContent = msg;
+  $toast.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => $toast.classList.remove('show'), 1600);
+}
+
+// ==== Рендер ====
+function render() {
+  // Пул
+  $pool.innerHTML = '';
+  if (pool.length === 0) {
+    const hint = document.createElement('div');
+    hint.className = 'dropzone-hint';
+    hint.textContent = 'Пул пуст — все распределены';
+    $pool.appendChild(hint);
+  } else {
+    pool.forEach(name => $pool.appendChild(createPlayerEl(name, 'pool')));
+  }
+  $poolCount.textContent = pool.length ? '(' + pool.length + ')' : '';
+
+  // Тройки
+  $teams.innerHTML = '';
+  teams.forEach((team, ti) => {
+    const card = document.createElement('div');
+    card.className = 'team';
+    card.dataset.drop = 'team';
+    card.dataset.team = ti;
+
+    const header = document.createElement('div');
+    header.className = 'team-header';
+    header.innerHTML = `
+      <span>Тройка ${ti + 1}</span>
+      <span class="count ${team.length >= TEAM_SIZE ? 'full' : ''}">${team.length}/${TEAM_SIZE}</span>
+    `;
+    card.appendChild(header);
+
+    const inner = document.createElement('div');
+    inner.className = 'pool';
+    if (team.length === 0) {
+      const hint = document.createElement('div');
+      hint.className = 'dropzone-hint';
+      hint.textContent = 'Перетащи сюда игроков';
+      inner.appendChild(hint);
+    } else {
+      team.forEach(name => inner.appendChild(createPlayerEl(name, ti)));
+    }
+    card.appendChild(inner);
+    $teams.appendChild(card);
+  });
+}
+
+function createPlayerEl(name, from) {
+  const el = document.createElement('div');
+  el.className = 'player';
+  el.draggable = true;
+  el.dataset.name = name;
+  el.dataset.from = from;
+  el.innerHTML = `<span>${escapeHtml(name)}</span><span class="dot"></span>`;
+
+  el.addEventListener('dragstart', (e) => {
+    dragData = { name, from };
+    el.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', name);
+  });
+  el.addEventListener('dragend', () => {
+    el.classList.remove('dragging');
+  });
+  return el;
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  }[c]));
+}
+
+// ==== Drag & Drop ====
+function setupDropZones() {
+  document.querySelectorAll('[data-drop]').forEach(zone => {
+    zone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const teamEl = zone.closest('.team');
+      if (teamEl) teamEl.classList.add('drag-over');
+    });
+    zone.addEventListener('dragleave', (e) => {
+      const teamEl = zone.closest('.team');
+      if (teamEl && !teamEl.contains(e.relatedTarget)) {
+        teamEl.classList.remove('drag-over');
+      }
+    });
+    zone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      document.querySelectorAll('.team').forEach(t => t.classList.remove('drag-over'));
+      if (!dragData) return;
+
+      const target = zone.dataset.drop; // 'pool' | 'team'
+      const targetTeam = zone.dataset.team !== undefined ? Number(zone.dataset.team) : null;
+
+      handleDrop(dragData, target, targetTeam);
+      dragData = null;
+    });
+  });
+}
+
+function handleDrop(data, target, targetTeam) {
+  const { name, from } = data;
+
+  // Если перетащили в пул
+  if (target === 'pool') {
+    if (from === 'pool') return;
+    // убрать из команды
+    const team = teams[from];
+    const idx = team.indexOf(name);
+    if (idx === -1) return;
+    team.splice(idx, 1);
+    pool.push(name);
+    render();
+    setupDropZones();
+    return;
+  }
+
+  // Если перетащили в команду
+  if (target === 'team') {
+    if (from === targetTeam) return; // та же команда
+
+    const targetArr = teams[targetTeam];
+
+    // Проверка лимита
+    if (targetArr.length >= TEAM_SIZE) {
+      toast('Тройка заполнена (макс. ' + TEAM_SIZE + ')');
+      return;
+    }
+
+    // Убрать из источника
+    if (from === 'pool') {
+      const idx = pool.indexOf(name);
+      if (idx !== -1) pool.splice(idx, 1);
+    } else {
+      const srcArr = teams[from];
+      const idx = srcArr.indexOf(name);
+      if (idx === -1) return;
+      srcArr.splice(idx, 1);
+    }
+
+    // Добавить в целевую команду
+    targetArr.push(name);
+    render();
+    setupDropZones();
+  }
+}
+
+// ==== Кнопки ====
+document.getElementById('autoSplit').addEventListener('click', () => {
+  // Собрать всех: pool + все существующие тройки
+  const all = [...pool];
+  teams.forEach(t => all.push(...t));
+
+  // Очистить
+  pool = [];
+  teams = [];
+
+  // Перемешать
+  shuffleArray(all);
+
+  // Разбить по 3
+  for (let i = 0; i < all.length; i += TEAM_SIZE) {
+    teams.push(all.slice(i, i + TEAM_SIZE));
+  }
+
+  render();
+  setupDropZones();
+  toast('Разбито на ' + teams.length + ' троек');
+});
+
+document.getElementById('addTeam').addEventListener('click', () => {
+  teams.push([]);
+  render();
+  setupDropZones();
+});
+
+document.getElementById('shuffle').addEventListener('click', () => {
+  shuffleArray(pool);
+  render();
+  setupDropZones();
+});
+
+document.getElementById('reset').addEventListener('click', () => {
+  pool = [...CLAN];
+  teams = [];
+  render();
+  setupDropZones();
+  toast('Сброшено');
+});
+
+function shuffleArray(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+}
+
+// ==== Инициализация ====
+render();
+setupDropZones();
+</script>
+
+</body>
+</html>
