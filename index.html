@@ -8,7 +8,6 @@
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
   html, body {
-    /* Важно: убираем любые ограничения по высоте, чтобы страница скроллилась естественно */
     height: auto;
     min-height: 100%;
   }
@@ -39,13 +38,21 @@
   button.primary { background: var(--tg-theme-button-color, #2563eb); border-color: transparent; color: var(--tg-theme-button-text-color, #fff); }
   button.danger { border-color: #7f1d1d; color: #fca5a5; }
 
-  .layout { display: flex; flex-direction: column; gap: 16px; }
+  /* === Основной макет: две колонки === */
+  .layout { 
+    display: flex; 
+    gap: 20px; 
+    align-items: flex-start; 
+  }
 
+  /* Левая колонка с пулом */
   .panel {
     background: var(--tg-theme-secondary-bg-color, #181d27);
     border: 1px solid #232a38;
     border-radius: 12px;
     padding: 12px;
+    width: 220px; /* Фиксированная ширина списка, как на скрине */
+    flex-shrink: 0; /* Запрещаем сжиматься */
   }
   .panel h2 {
     font-size: 11px; text-transform: uppercase; letter-spacing: .08em;
@@ -63,22 +70,36 @@
     background: var(--tg-theme-bg-color, #232a38);
     border: 1px solid #2e3647;
     border-radius: 8px;
-    padding: 11px 12px;
+    padding: 10px 12px;
     font-size: 14px;
     display: flex; align-items: center; justify-content: space-between;
+    cursor: grab;
   }
   #pool .player .dot { width: 8px; height: 8px; border-radius: 50%; background: #4f5b73; }
 
-  /* Тройки */
-  .teams { display: flex; flex-direction: column; gap: 12px; }
+  /* Правая колонка: тройки */
+  .teams-container {
+    flex: 1; /* Занимает всё оставшееся место */
+    min-width: 0;
+  }
+
+  .teams { 
+    display: flex; 
+    flex-wrap: wrap; /* Позволяет переносить тройки на новую строку */
+    gap: 14px; 
+    align-content: flex-start;
+  }
   .team {
     background: var(--tg-theme-secondary-bg-color, #181d27);
     border: 1px solid #232a38;
     border-radius: 12px;
     padding: 10px;
-    min-height: 100px;
+    width: 190px; /* Ширина одной тройки */
+    min-height: 130px;
+    flex-grow: 0;
   }
   .team.drag-over { border-color: var(--tg-theme-button-color, #2563eb); background: #1a2338; }
+  
   .team-header {
     display: flex; justify-content: space-between; align-items: center;
     margin-bottom: 8px; font-size: 11px;
@@ -87,6 +108,7 @@
   }
   .team-header .count { background: #232a38; border-radius: 999px; padding: 2px 8px; font-size: 10px; }
   .team-header .count.full { background: #14532d; color: #86efac; }
+  
   .team .pool { display: flex; flex-direction: column; gap: 6px; min-height: 40px; }
   .team .player {
     background: var(--tg-theme-bg-color, #232a38);
@@ -102,7 +124,7 @@
   .team .player .dot { width: 8px; height: 8px; border-radius: 50%; background: #4f5b73; }
 
   .dropzone-hint {
-    color: #4b5568; font-size: 13px; text-align: center;
+    color: #4b5568; font-size: 12px; text-align: center;
     padding: 16px 8px; border: 1px dashed #2e3647; border-radius: 8px;
   }
 
@@ -116,6 +138,13 @@
     z-index: 999;
   }
   .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+
+  /* Адаптив для мобилок: на маленьких экранах выстраиваем в одну колонку */
+  @media (max-width: 700px) {
+    .layout { flex-direction: column; }
+    .panel { width: 100%; }
+    .team { width: 100%; } /* На телефоне тройки будут на всю ширину */
+  }
 </style>
 </head>
 <body>
@@ -131,11 +160,16 @@
 </div>
 
 <div class="layout">
+  <!-- Левая колонка -->
   <div class="panel">
     <h2>Пул <span id="poolCount"></span></h2>
     <div id="pool"></div>
   </div>
-  <div class="teams" id="teams"></div>
+  
+  <!-- Правая колонка -->
+  <div class="teams-container">
+    <div class="teams" id="teams"></div>
+  </div>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -167,11 +201,9 @@ const CLAN = [
 const TEAM_SIZE = 3;
 const STORAGE_KEY = 'clan-teams-v1';
 
-// ===== Состояние =====
 let pool = [...CLAN];
 let teams = [];
 
-// ==== Загрузка сохранения ====
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -179,15 +211,12 @@ function loadState() {
     const data = JSON.parse(raw);
     if (!Array.isArray(data.pool) || !Array.isArray(data.teams)) return false;
 
-    // Восстанавливаем только имена, которые есть в CLAN (на случай изменений)
     const clanSet = new Set(CLAN);
     const savedPool = data.pool.filter(n => clanSet.has(n));
     const savedTeams = data.teams.map(t => t.filter(n => clanSet.has(n)));
 
-    // Проверка, что все игроки на месте (не потерялись)
     const allSaved = [...savedPool, ...savedTeams.flat()];
     if (allSaved.length !== CLAN.length) {
-      // Что-то потерялось — можно оставить как есть, но пул пополним недостающими
       const used = new Set(allSaved);
       const missing = CLAN.filter(n => !used.has(n));
       savedPool.push(...missing);
@@ -202,7 +231,6 @@ function loadState() {
   }
 }
 
-// ==== Сохранение ====
 function saveState() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ pool, teams, savedAt: Date.now() }));
@@ -229,7 +257,6 @@ function toast(msg) {
   if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
 }
 
-// ===== Рендер =====
 function render() {
   $pool.innerHTML = '';
   if (pool.length === 0) {
@@ -304,7 +331,6 @@ function createTeamPlayerEl(name, teamIndex) {
   return el;
 }
 
-// ===== Touch drag =====
 function onTouchStart(e, name, from) {
   const el = e.currentTarget;
   const touch = e.touches[0];
@@ -365,7 +391,6 @@ function cleanupTouch() {
   dragData = null;
 }
 
-// ===== Desktop drop =====
 function setupDropZones() {
   document.querySelectorAll('[data-team]').forEach(card => {
     card.addEventListener('dragover', (e) => {
@@ -395,7 +420,6 @@ function setupDropZones() {
   };
 }
 
-// ===== Перемещение =====
 function handleDrop(data, target, targetTeam) {
   const { name, from } = data;
 
@@ -429,7 +453,6 @@ function handleDrop(data, target, targetTeam) {
   }
 }
 
-// ===== Кнопки =====
 document.getElementById('autoSplit').addEventListener('click', () => {
   const all = [...pool];
   teams.forEach(t => all.push(...t));
@@ -465,12 +488,10 @@ function escapeHtml(s) {
   return s.replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 }
 
-// ===== Старт =====
 loadState();
 render();
 setupDropZones();
 
-// Сохраняем состояние перед закрытием вкладки (на всякий случай)
 window.addEventListener('beforeunload', saveState);
 </script>
 </body>
