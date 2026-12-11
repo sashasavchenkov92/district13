@@ -5,12 +5,52 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Клан — разбивка на тройки</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<!-- Подключение Firebase -->
+<script type="module">
+  // ==========================================
+  // ВСТАВЬТЕ СЮДА ВАШ FIREBASE CONFIG
+  // ==========================================
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
+  import { getFirestore, doc, onSnapshot, setDoc } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "ВАШ_API_KEY",
+    authDomain: "ВАШ_ПРОЕКТ.firebaseapp.com",
+    projectId: "ВАШ_ПРОЕКТ",
+    storageBucket: "ВАШ_ПРОЕКТ.appspot.com",
+    messagingSenderId: "ВАШ_ID",
+    appId: "ВАШ_APP_ID"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+  
+  // Ссылка на документ в базе (он будет создан автоматически)
+  const docRef = doc(db, "clanData", "teamsState");
+
+  // Делаем функции доступными глобально для остального скрипта
+  window.fbSync = {
+    async save(data) {
+      try {
+        await setDoc(docRef, data);
+      } catch(e) {
+        console.error("Ошибка сохранения:", e);
+      }
+    },
+    listen(callback) {
+      onSnapshot(docRef, (snap) => {
+        if (snap.exists()) callback(snap.data());
+      });
+    }
+  };
+
+  // Сообщаем, что Firebase готов
+  window.dispatchEvent(new Event('firebase-ready'));
+</script>
+
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
-  html, body {
-    height: auto;
-    min-height: 100%;
-  }
+  html, body { height: auto; min-height: 100%; }
   body {
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     background: var(--tg-theme-bg-color, #12151c);
@@ -38,33 +78,22 @@
   button.primary { background: var(--tg-theme-button-color, #2563eb); border-color: transparent; color: var(--tg-theme-button-text-color, #fff); }
   button.danger { border-color: #7f1d1d; color: #fca5a5; }
 
-  /* === Основной макет: две колонки === */
-  .layout { 
-    display: flex; 
-    gap: 20px; 
-    align-items: flex-start; 
-  }
+  .layout { display: flex; gap: 20px; align-items: flex-start; }
 
-  /* Левая колонка с пулом */
   .panel {
     background: var(--tg-theme-secondary-bg-color, #181d27);
     border: 1px solid #232a38;
     border-radius: 12px;
     padding: 12px;
-    width: 220px; /* Фиксированная ширина списка, как на скрине */
-    flex-shrink: 0; /* Запрещаем сжиматься */
+    width: 220px;
+    flex-shrink: 0;
   }
   .panel h2 {
     font-size: 11px; text-transform: uppercase; letter-spacing: .08em;
     color: var(--tg-theme-hint-color, #8a93a6); margin-bottom: 10px;
   }
 
-  /* Пул — строго в столбик */
-  #pool {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
+  #pool { display: flex; flex-direction: column; gap: 6px; }
   #pool .player {
     width: 100%;
     background: var(--tg-theme-bg-color, #232a38);
@@ -77,26 +106,18 @@
   }
   #pool .player .dot { width: 8px; height: 8px; border-radius: 50%; background: #4f5b73; }
 
-  /* Правая колонка: тройки */
-  .teams-container {
-    flex: 1; /* Занимает всё оставшееся место */
-    min-width: 0;
-  }
-
-  .teams { 
-    display: flex; 
-    flex-wrap: wrap; /* Позволяет переносить тройки на новую строку */
-    gap: 14px; 
-    align-content: flex-start;
-  }
+  .teams-container { flex: 1; min-width: 0; }
+  .teams { display: flex; flex-wrap: wrap; gap: 14px; align-content: flex-start; }
+  
   .team {
     background: var(--tg-theme-secondary-bg-color, #181d27);
     border: 1px solid #232a38;
     border-radius: 12px;
     padding: 10px;
-    width: 190px; /* Ширина одной тройки */
+    width: 190px;
     min-height: 130px;
     flex-grow: 0;
+    position: relative;
   }
   .team.drag-over { border-color: var(--tg-theme-button-color, #2563eb); background: #1a2338; }
   
@@ -109,6 +130,19 @@
   .team-header .count { background: #232a38; border-radius: 999px; padding: 2px 8px; font-size: 10px; }
   .team-header .count.full { background: #14532d; color: #86efac; }
   
+  /* Кнопка удаления тройки */
+  .delete-team-btn {
+    background: transparent;
+    border: none;
+    color: #ef4444;
+    cursor: pointer;
+    font-size: 16px;
+    padding: 0 4px;
+    margin-left: auto; /* Прижимаем вправо */
+    transition: transform 0.1s;
+  }
+  .delete-team-btn:active { transform: scale(0.8); }
+
   .team .pool { display: flex; flex-direction: column; gap: 6px; min-height: 40px; }
   .team .player {
     background: var(--tg-theme-bg-color, #232a38);
@@ -139,18 +173,17 @@
   }
   .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
 
-  /* Адаптив для мобилок: на маленьких экранах выстраиваем в одну колонку */
   @media (max-width: 700px) {
     .layout { flex-direction: column; }
     .panel { width: 100%; }
-    .team { width: 100%; } /* На телефоне тройки будут на всю ширину */
+    .team { width: 100%; }
   }
 </style>
 </head>
 <body>
 
 <h1>Список клана</h1>
-<div class="subtitle">Игроки — в столбик. Тяни игрока из пула в тройку. Состояние сохраняется автоматически.</div>
+<div class="subtitle">Игроки — в столбик. Тяни игрока из пула в тройку. Состояние синхронизируется.</div>
 
 <div class="toolbar">
   <button class="primary" id="autoSplit">Разбить на тройки</button>
@@ -160,13 +193,10 @@
 </div>
 
 <div class="layout">
-  <!-- Левая колонка -->
   <div class="panel">
     <h2>Пул <span id="poolCount"></span></h2>
     <div id="pool"></div>
   </div>
-  
-  <!-- Правая колонка -->
   <div class="teams-container">
     <div class="teams" id="teams"></div>
   </div>
@@ -175,324 +205,355 @@
 <div class="toast" id="toast"></div>
 
 <script>
-// ===== Telegram =====
-const tg = window.Telegram?.WebApp;
-if (tg) {
-  tg.ready();
-  tg.expand();
-  const p = tg.themeParams || {};
-  document.documentElement.style.setProperty('--tg-theme-bg-color', p.bg_color || '#12151c');
-  document.documentElement.style.setProperty('--tg-theme-text-color', p.text_color || '#e6e9ef');
-  document.documentElement.style.setProperty('--tg-theme-hint-color', p.hint_color || '#8a93a6');
-  document.documentElement.style.setProperty('--tg-theme-secondary-bg-color', p.secondary_bg_color || '#181d27');
-  document.documentElement.style.setProperty('--tg-theme-button-color', p.button_color || '#2563eb');
-  document.documentElement.style.setProperty('--tg-theme-button-text-color', p.button_text_color || '#fff');
-}
-
-// ===== Список клана =====
-const CLAN = [
-  "bamnus", "Bclub", "Abarval", "Acs", "LIDER", "Belozerov",
-  "Flashsun", "Caypon™", "Rāhu", "Cniper", "Eclipse", "Бзь",
-  "Ekzorсist", "Viperrana", "ЖИВЧИК 3000", "N0m4dd", "Murik",
-  "KirGamer", "Billy Nogami", "Коронованный", "攻城研究领域院士",
-  "Pancake", "KotKedi4", "Rhaastaa", "Tragedi9", "Joker", "MyK", "AKIRA"
-];
-
-const TEAM_SIZE = 3;
-const STORAGE_KEY = 'clan-teams-v1';
-
-let pool = [...CLAN];
-let teams = [];
-
-function loadState() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return false;
-    const data = JSON.parse(raw);
-    if (!Array.isArray(data.pool) || !Array.isArray(data.teams)) return false;
-
-    const clanSet = new Set(CLAN);
-    const savedPool = data.pool.filter(n => clanSet.has(n));
-    const savedTeams = data.teams.map(t => t.filter(n => clanSet.has(n)));
-
-    const allSaved = [...savedPool, ...savedTeams.flat()];
-    if (allSaved.length !== CLAN.length) {
-      const used = new Set(allSaved);
-      const missing = CLAN.filter(n => !used.has(n));
-      savedPool.push(...missing);
-    }
-
-    pool = savedPool;
-    teams = savedTeams;
-    return true;
-  } catch (e) {
-    console.warn('Не удалось загрузить сохранение:', e);
-    return false;
+  // ===== Telegram =====
+  const tg = window.Telegram?.WebApp;
+  if (tg) {
+    tg.ready();
+    tg.expand();
+    const p = tg.themeParams || {};
+    document.documentElement.style.setProperty('--tg-theme-bg-color', p.bg_color || '#12151c');
+    document.documentElement.style.setProperty('--tg-theme-text-color', p.text_color || '#e6e9ef');
+    document.documentElement.style.setProperty('--tg-theme-hint-color', p.hint_color || '#8a93a6');
+    document.documentElement.style.setProperty('--tg-theme-secondary-bg-color', p.secondary_bg_color || '#181d27');
+    document.documentElement.style.setProperty('--tg-theme-button-color', p.button_color || '#2563eb');
+    document.documentElement.style.setProperty('--tg-theme-button-text-color', p.button_text_color || '#fff');
   }
-}
 
-function saveState() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ pool, teams, savedAt: Date.now() }));
-  } catch (e) {
-    console.warn('Не удалось сохранить:', e);
+  const CLAN = [
+    "bamnus", "Bclub", "Abarval", "Acs", "LIDER", "Belozerov",
+    "Flashsun", "Caypon™", "Rāhu", "Cniper", "Eclipse", "Бзь",
+    "Ekzorсist", "Viperrana", "ЖИВЧИК 3000", "N0m4dd", "Murik",
+    "KirGamer", "Billy Nogami", "Коронованный", "攻城研究领域院士",
+    "Pancake", "KotKedi4", "Rhaastaa", "Tragedi9", "Joker", "MyK", "AKIRA"
+  ];
+  const TEAM_SIZE = 3;
+  const STORAGE_KEY = 'clan-teams-v1';
+
+  let pool = [...CLAN];
+  let teams = [];
+  let isSyncing = false; // Защита от зацикливания
+
+  const $pool = document.getElementById('pool');
+  const $teams = document.getElementById('teams');
+  const $poolCount = document.getElementById('poolCount');
+  const $toast = document.getElementById('toast');
+
+  let dragData = null;
+  let touchDragEl = null;
+  let touchGhost = null;
+  let touchOffsetX = 0, touchOffsetY = 0;
+
+  function toast(msg) {
+    $toast.textContent = msg;
+    $toast.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => $toast.classList.remove('show'), 1500);
+    if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
   }
-}
 
-const $pool = document.getElementById('pool');
-const $teams = document.getElementById('teams');
-const $poolCount = document.getElementById('poolCount');
-const $toast = document.getElementById('toast');
-
-let dragData = null;
-let touchDragEl = null;
-let touchGhost = null;
-let touchOffsetX = 0, touchOffsetY = 0;
-
-function toast(msg) {
-  $toast.textContent = msg;
-  $toast.classList.add('show');
-  clearTimeout(toast._t);
-  toast._t = setTimeout(() => $toast.classList.remove('show'), 1500);
-  if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
-}
-
-function render() {
-  $pool.innerHTML = '';
-  if (pool.length === 0) {
-    $pool.innerHTML = '<div class="dropzone-hint">Пул пуст</div>';
-  } else {
-    pool.forEach(name => $pool.appendChild(createPoolPlayerEl(name)));
-  }
-  $poolCount.textContent = pool.length ? '(' + pool.length + ')' : '';
-
-  $teams.innerHTML = '';
-  teams.forEach((team, ti) => {
-    const card = document.createElement('div');
-    card.className = 'team';
-    card.dataset.team = ti;
-
-    const header = document.createElement('div');
-    header.className = 'team-header';
-    header.innerHTML = `<span>Тройка ${ti + 1}</span>
-      <span class="count ${team.length >= TEAM_SIZE ? 'full' : ''}">${team.length}/${TEAM_SIZE}</span>`;
-    card.appendChild(header);
-
-    const inner = document.createElement('div');
-    inner.className = 'pool';
-    if (team.length === 0) {
-      inner.innerHTML = '<div class="dropzone-hint">Перетащи сюда</div>';
+  function render() {
+    $pool.innerHTML = '';
+    if (pool.length === 0) {
+      $pool.innerHTML = '<div class="dropzone-hint">Пул пуст</div>';
     } else {
-      team.forEach(name => inner.appendChild(createTeamPlayerEl(name, ti)));
+      pool.forEach(name => $pool.appendChild(createPoolPlayerEl(name)));
     }
-    card.appendChild(inner);
-    $teams.appendChild(card);
-  });
-}
+    $poolCount.textContent = pool.length ? '(' + pool.length + ')' : '';
 
-function createPoolPlayerEl(name) {
-  const el = document.createElement('div');
-  el.className = 'player';
-  el.dataset.name = name;
-  el.innerHTML = `<span>${escapeHtml(name)}</span><span class="dot"></span>`;
+    $teams.innerHTML = '';
+    teams.forEach((team, ti) => {
+      const card = document.createElement('div');
+      card.className = 'team';
+      card.dataset.team = ti;
 
-  el.addEventListener('touchstart', (e) => onTouchStart(e, name, 'pool'), { passive: false });
-  el.addEventListener('touchmove', onTouchMove, { passive: false });
-  el.addEventListener('touchend', onTouchEnd);
-  el.addEventListener('touchcancel', onTouchEnd);
-  el.draggable = true;
-  el.addEventListener('dragstart', (e) => {
-    dragData = { name, from: 'pool' };
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', name);
-  });
-  el.addEventListener('dragend', () => { dragData = null; });
-  return el;
-}
+      const header = document.createElement('div');
+      header.className = 'team-header';
+      
+      // Добавляем кнопку удаления тройки
+      header.innerHTML = `
+        <span>Тройка ${ti + 1}</span>
+        <span class="count ${team.length >= TEAM_SIZE ? 'full' : ''}">${team.length}/${TEAM_SIZE}</span>
+        <button class="delete-team-btn" title="Удалить тройку">✕</button>
+      `;
+      
+      // Обработчик удаления тройки
+      header.querySelector('.delete-team-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (confirm('Удалить эту тройку? Игроки вернутся в пул.')) {
+          // Возвращаем игроков в пул
+          pool.push(...team);
+          // Удаляем тройку из массива
+          teams.splice(ti, 1);
+          render(); setupDropZones(); saveState();
+        }
+      });
 
-function createTeamPlayerEl(name, teamIndex) {
-  const el = document.createElement('div');
-  el.className = 'player';
-  el.dataset.name = name;
-  el.dataset.from = teamIndex;
-  el.innerHTML = `<span>${escapeHtml(name)}</span><span class="dot"></span>`;
+      card.appendChild(header);
 
-  el.addEventListener('touchstart', (e) => onTouchStart(e, name, teamIndex), { passive: false });
-  el.addEventListener('touchmove', onTouchMove, { passive: false });
-  el.addEventListener('touchend', onTouchEnd);
-  el.addEventListener('touchcancel', onTouchEnd);
-  el.draggable = true;
-  el.addEventListener('dragstart', (e) => {
-    dragData = { name, from: teamIndex };
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', name);
-  });
-  el.addEventListener('dragend', () => { dragData = null; });
-  return el;
-}
-
-function onTouchStart(e, name, from) {
-  const el = e.currentTarget;
-  const touch = e.touches[0];
-  touchDragEl = el;
-  dragData = { name, from };
-
-  const rect = el.getBoundingClientRect();
-  touchGhost = el.cloneNode(true);
-  Object.assign(touchGhost.style, {
-    position: 'fixed',
-    left: rect.left + 'px',
-    top: rect.top + 'px',
-    width: el.offsetWidth + 'px',
-    zIndex: '1000',
-    opacity: '0.85',
-    pointerEvents: 'none',
-    margin: '0'
-  });
-  document.body.appendChild(touchGhost);
-
-  touchOffsetX = touch.clientX - rect.left;
-  touchOffsetY = touch.clientY - rect.top;
-  el.style.opacity = '0.3';
-  e.preventDefault();
-}
-
-function onTouchMove(e) {
-  if (!touchDragEl || !touchGhost) return;
-  const touch = e.touches[0];
-  touchGhost.style.left = (touch.clientX - touchOffsetX) + 'px';
-  touchGhost.style.top = (touch.clientY - touchOffsetY) + 'px';
-
-  document.querySelectorAll('.team').forEach(t => t.classList.remove('drag-over'));
-  const target = document.elementFromPoint(touch.clientX, touch.clientY)?.closest('.team');
-  if (target) target.classList.add('drag-over');
-  e.preventDefault();
-}
-
-function onTouchEnd(e) {
-  if (!touchDragEl || !dragData) { cleanupTouch(); return; }
-  const touch = e.changedTouches[0];
-  const target = document.elementFromPoint(touch.clientX, touch.clientY);
-  const teamEl = target?.closest('.team');
-  const poolEl = target?.closest('.panel');
-
-  if (teamEl) {
-    handleDrop(dragData, 'team', Number(teamEl.dataset.team));
-  } else if (poolEl) {
-    handleDrop(dragData, 'pool', null);
+      const inner = document.createElement('div');
+      inner.className = 'pool';
+      if (team.length === 0) {
+        inner.innerHTML = '<div class="dropzone-hint">Перетащи сюда</div>';
+      } else {
+        team.forEach(name => inner.appendChild(createTeamPlayerEl(name, ti)));
+      }
+      card.appendChild(inner);
+      $teams.appendChild(card);
+    });
   }
-  cleanupTouch();
-}
 
-function cleanupTouch() {
-  if (touchGhost) { touchGhost.remove(); touchGhost = null; }
-  if (touchDragEl) { touchDragEl.style.opacity = ''; touchDragEl = null; }
-  document.querySelectorAll('.team').forEach(t => t.classList.remove('drag-over'));
-  dragData = null;
-}
+  function createPoolPlayerEl(name) {
+    const el = document.createElement('div');
+    el.className = 'player';
+    el.dataset.name = name;
+    el.innerHTML = `<span>${escapeHtml(name)}</span><span class="dot"></span>`;
 
-function setupDropZones() {
-  document.querySelectorAll('[data-team]').forEach(card => {
-    card.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      e.dataTransfer.dropEffect = 'move';
-      card.classList.add('drag-over');
+    el.addEventListener('touchstart', (e) => onTouchStart(e, name, 'pool'), { passive: false });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd);
+    el.addEventListener('touchcancel', onTouchEnd);
+    el.draggable = true;
+    el.addEventListener('dragstart', (e) => {
+      dragData = { name, from: 'pool' };
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', name);
     });
-    card.addEventListener('dragleave', (e) => {
-      if (!card.contains(e.relatedTarget)) card.classList.remove('drag-over');
-    });
-    card.addEventListener('drop', (e) => {
-      e.preventDefault();
-      card.classList.remove('drag-over');
-      if (!dragData) return;
-      handleDrop(dragData, 'team', Number(card.dataset.team));
-      dragData = null;
-    });
-  });
+    el.addEventListener('dragend', () => { dragData = null; });
+    return el;
+  }
 
-  const poolPanel = $pool.parentElement;
-  poolPanel.ondragover = (e) => e.preventDefault();
-  poolPanel.ondrop = (e) => {
+  function createTeamPlayerEl(name, teamIndex) {
+    const el = document.createElement('div');
+    el.className = 'player';
+    el.dataset.name = name;
+    el.dataset.from = teamIndex;
+    el.innerHTML = `<span>${escapeHtml(name)}</span><span class="dot"></span>`;
+
+    el.addEventListener('touchstart', (e) => onTouchStart(e, name, teamIndex), { passive: false });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd);
+    el.addEventListener('touchcancel', onTouchEnd);
+    el.draggable = true;
+    el.addEventListener('dragstart', (e) => {
+      dragData = { name, from: teamIndex };
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', name);
+    });
+    el.addEventListener('dragend', () => { dragData = null; });
+    return el;
+  }
+
+  function onTouchStart(e, name, from) {
+    const el = e.currentTarget;
+    const touch = e.touches[0];
+    touchDragEl = el;
+    dragData = { name, from };
+
+    const rect = el.getBoundingClientRect();
+    touchGhost = el.cloneNode(true);
+    Object.assign(touchGhost.style, {
+      position: 'fixed', left: rect.left + 'px', top: rect.top + 'px',
+      width: el.offsetWidth + 'px', zIndex: '1000', opacity: '0.85',
+      pointerEvents: 'none', margin: '0'
+    });
+    document.body.appendChild(touchGhost);
+
+    touchOffsetX = touch.clientX - rect.left;
+    touchOffsetY = touch.clientY - rect.top;
+    el.style.opacity = '0.3';
     e.preventDefault();
-    if (!dragData) return;
-    handleDrop(dragData, 'pool', null);
-    dragData = null;
-  };
-}
-
-function handleDrop(data, target, targetTeam) {
-  const { name, from } = data;
-
-  if (target === 'pool') {
-    if (from === 'pool') return;
-    const team = teams[from];
-    const idx = team.indexOf(name);
-    if (idx === -1) return;
-    team.splice(idx, 1);
-    pool.push(name);
-    render(); setupDropZones(); saveState();
-    return;
   }
 
-  if (target === 'team') {
-    if (from === targetTeam) return;
-    const targetArr = teams[targetTeam];
-    if (targetArr.length >= TEAM_SIZE) { toast('Тройка заполнена'); return; }
+  function onTouchMove(e) {
+    if (!touchDragEl || !touchGhost) return;
+    const touch = e.touches[0];
+    touchGhost.style.left = (touch.clientX - touchOffsetX) + 'px';
+    touchGhost.style.top = (touch.clientY - touchOffsetY) + 'px';
 
-    if (from === 'pool') {
-      const idx = pool.indexOf(name);
-      if (idx !== -1) pool.splice(idx, 1);
-    } else {
-      const srcArr = teams[from];
-      const idx = srcArr.indexOf(name);
-      if (idx === -1) return;
-      srcArr.splice(idx, 1);
+    document.querySelectorAll('.team').forEach(t => t.classList.remove('drag-over'));
+    const target = document.elementFromPoint(touch.clientX, touch.clientY)?.closest('.team');
+    if (target) target.classList.add('drag-over');
+    e.preventDefault();
+  }
+
+  function onTouchEnd(e) {
+    if (!touchDragEl || !dragData) { cleanupTouch(); return; }
+    const touch = e.changedTouches[0];
+    const target = document.elementFromPoint(touch.clientX, touch.clientY);
+    const teamEl = target?.closest('.team');
+    const poolEl = target?.closest('.panel');
+
+    if (teamEl) {
+      handleDrop(dragData, 'team', Number(teamEl.dataset.team));
+    } else if (poolEl) {
+      handleDrop(dragData, 'pool', null);
     }
-    targetArr.push(name);
+    cleanupTouch();
+  }
+
+  function cleanupTouch() {
+    if (touchGhost) { touchGhost.remove(); touchGhost = null; }
+    if (touchDragEl) { touchDragEl.style.opacity = ''; touchDragEl = null; }
+    document.querySelectorAll('.team').forEach(t => t.classList.remove('drag-over'));
+    dragData = null;
+  }
+
+  function setupDropZones() {
+    document.querySelectorAll('[data-team]').forEach(card => {
+      card.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        card.classList.add('drag-over');
+      });
+      card.addEventListener('dragleave', (e) => {
+        if (!card.contains(e.relatedTarget)) card.classList.remove('drag-over');
+      });
+      card.addEventListener('drop', (e) => {
+        e.preventDefault();
+        card.classList.remove('drag-over');
+        if (!dragData) return;
+        handleDrop(dragData, 'team', Number(card.dataset.team));
+        dragData = null;
+      });
+    });
+
+    const poolPanel = $pool.parentElement;
+    poolPanel.ondragover = (e) => e.preventDefault();
+    poolPanel.ondrop = (e) => {
+      e.preventDefault();
+      if (!dragData) return;
+      handleDrop(dragData, 'pool', null);
+      dragData = null;
+    };
+  }
+
+  function handleDrop(data, target, targetTeam) {
+    const { name, from } = data;
+
+    if (target === 'pool') {
+      if (from === 'pool') return;
+      const team = teams[from];
+      const idx = team.indexOf(name);
+      if (idx === -1) return;
+      team.splice(idx, 1);
+      pool.push(name);
+      render(); setupDropZones(); saveState();
+      return;
+    }
+
+    if (target === 'team') {
+      if (from === targetTeam) return;
+      const targetArr = teams[targetTeam];
+      if (targetArr.length >= TEAM_SIZE) { toast('Тройка заполнена'); return; }
+
+      if (from === 'pool') {
+        const idx = pool.indexOf(name);
+        if (idx !== -1) pool.splice(idx, 1);
+      } else {
+        const srcArr = teams[from];
+        const idx = srcArr.indexOf(name);
+        if (idx === -1) return;
+        srcArr.splice(idx, 1);
+      }
+      targetArr.push(name);
+      render(); setupDropZones(); saveState();
+    }
+  }
+
+  document.getElementById('autoSplit').addEventListener('click', () => {
+    const all = [...pool];
+    teams.forEach(t => all.push(...t));
+    pool = []; teams = [];
+    shuffleArray(all);
+    for (let i = 0; i < all.length; i += TEAM_SIZE) teams.push(all.slice(i, i + TEAM_SIZE));
     render(); setupDropZones(); saveState();
+    toast('Разбито на ' + teams.length + ' троек');
+  });
+
+  document.getElementById('addTeam').addEventListener('click', () => {
+    teams.push([]); render(); setupDropZones(); saveState();
+  });
+
+  document.getElementById('shuffle').addEventListener('click', () => {
+    shuffleArray(pool); render(); setupDropZones(); saveState();
+  });
+
+  document.getElementById('reset').addEventListener('click', () => {
+    pool = [...CLAN]; teams = [];
+    render(); setupDropZones(); saveState();
+    toast('Сброшено');
+  });
+
+  function shuffleArray(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
   }
-}
 
-document.getElementById('autoSplit').addEventListener('click', () => {
-  const all = [...pool];
-  teams.forEach(t => all.push(...t));
-  pool = []; teams = [];
-  shuffleArray(all);
-  for (let i = 0; i < all.length; i += TEAM_SIZE) teams.push(all.slice(i, i + TEAM_SIZE));
-  render(); setupDropZones(); saveState();
-  toast('Разбито на ' + teams.length + ' троек');
-});
-
-document.getElementById('addTeam').addEventListener('click', () => {
-  teams.push([]); render(); setupDropZones(); saveState();
-});
-
-document.getElementById('shuffle').addEventListener('click', () => {
-  shuffleArray(pool); render(); setupDropZones(); saveState();
-});
-
-document.getElementById('reset').addEventListener('click', () => {
-  pool = [...CLAN]; teams = [];
-  render(); setupDropZones(); saveState();
-  toast('Сброшено');
-});
-
-function shuffleArray(arr) {
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
   }
-}
 
-function escapeHtml(s) {
-  return s.replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
-}
+  // ==========================================
+  // Синхронизация (Firebase + LocalStorage)
+  // ==========================================
+  
+  // Сохраняем локально и отправляем в облако
+  function saveState() {
+    const data = { pool, teams };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    if (window.fbSync) {
+      window.fbSync.save(data);
+    }
+  }
 
-loadState();
-render();
-setupDropZones();
+  // Загрузка локальных данных при старте (мгновенно)
+  function loadLocalState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return false;
+      const data = JSON.parse(raw);
+      if (!Array.isArray(data.pool) || !Array.isArray(data.teams)) return false;
+      
+      pool = data.pool;
+      teams = data.teams;
+      return true;
+    } catch(e) { return false; }
+  }
 
-window.addEventListener('beforeunload', saveState);
+  // Инициализация
+  loadLocalState();
+  render();
+  setupDropZones();
+
+  // Ждем, когда Firebase подключится
+  window.addEventListener('firebase-ready', () => {
+    // Подписываемся на изменения в базе (реалтайм)
+    window.fbSync.listen((cloudData) => {
+      // Если данные пришли из облака и они отличаются от локальных — обновляем
+      if (cloudData.pool && cloudData.teams) {
+        // Сравниваем JSON строки, чтобы не делать лишних перерисовок
+        if (JSON.stringify(pool) !== JSON.stringify(cloudData.pool) || 
+            JSON.stringify(teams) !== JSON.stringify(cloudData.teams)) {
+          
+          pool = cloudData.pool;
+          teams = cloudData.teams;
+          
+          // Сохраняем локально, чтобы при обрыве связи данные были актуальны
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({ pool, teams }));
+          
+          render();
+          setupDropZones();
+        }
+      }
+    });
+  });
+
+  window.addEventListener('beforeunload', () => {
+    const data = { pool, teams };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  });
 </script>
 </body>
 </html>
