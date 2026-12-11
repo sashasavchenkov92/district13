@@ -5,49 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Клан — разбивка на тройки</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<!-- Подключение Firebase -->
-<script type="module">
-  // ==========================================
-  // ВСТАВЬТЕ СЮДА ВАШ FIREBASE CONFIG
-  // ==========================================
-  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-  import { getFirestore, doc, onSnapshot, setDoc } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
-
-  const firebaseConfig = {
-  apiKey: "AIzaSyDFJprB0uI03UD0_vhaxA7duDXVL5UmZaY",
-  authDomain: "distric13-7cab1.firebaseapp.com",
-  projectId: "distric13-7cab1",
-  storageBucket: "distric13-7cab1.firebasestorage.app",
-  messagingSenderId: "678774932163",
-  appId: "1:678774932163:web:0c50f26f54cf7a65c35876"
-};
-
-  const app = initializeApp(firebaseConfig);
-  const db = getFirestore(app);
-  
-  // Ссылка на документ в базе (он будет создан автоматически)
-  const docRef = doc(db, "clanData", "teamsState");
-
-  // Делаем функции доступными глобально для остального скрипта
-  window.fbSync = {
-    async save(data) {
-      try {
-        await setDoc(docRef, data);
-      } catch(e) {
-        console.error("Ошибка сохранения:", e);
-      }
-    },
-    listen(callback) {
-      onSnapshot(docRef, (snap) => {
-        if (snap.exists()) callback(snap.data());
-      });
-    }
-  };
-
-  // Сообщаем, что Firebase готов
-  window.dispatchEvent(new Event('firebase-ready'));
-</script>
-
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
   html, body { height: auto; min-height: 100%; }
@@ -60,7 +17,17 @@
     user-select: none;
     -webkit-user-select: none;
   }
-  h1 { font-size: 20px; font-weight: 600; margin-bottom: 4px; }
+  
+  /* Индикатор связи */
+  .status-dot {
+    display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+    background: #888; margin-left: 10px; vertical-align: middle;
+    transition: background 0.3s;
+  }
+  .status-dot.online { background: #10b981; box-shadow: 0 0 5px #10b981; }
+  .status-dot.offline { background: #ef4444; }
+
+  h1 { font-size: 20px; font-weight: 600; margin-bottom: 4px; display: flex; align-items: center; }
   .subtitle { font-size: 12px; color: var(--tg-theme-hint-color, #8a93a6); margin-bottom: 16px; }
 
   .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
@@ -130,7 +97,6 @@
   .team-header .count { background: #232a38; border-radius: 999px; padding: 2px 8px; font-size: 10px; }
   .team-header .count.full { background: #14532d; color: #86efac; }
   
-  /* Кнопка удаления тройки */
   .delete-team-btn {
     background: transparent;
     border: none;
@@ -138,7 +104,7 @@
     cursor: pointer;
     font-size: 16px;
     padding: 0 4px;
-    margin-left: auto; /* Прижимаем вправо */
+    margin-left: auto;
     transition: transform 0.1s;
   }
   .delete-team-btn:active { transform: scale(0.8); }
@@ -182,7 +148,7 @@
 </head>
 <body>
 
-<h1>Список клана</h1>
+<h1>Список клана <span id="syncStatus" class="status-dot" title="Статус синхронизации"></span></h1>
 <div class="subtitle">Игроки — в столбик. Тяни игрока из пула в тройку. Состояние синхронизируется.</div>
 
 <div class="toolbar">
@@ -204,12 +170,64 @@
 
 <div class="toast" id="toast"></div>
 
+<!-- Firebase Подключение -->
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
+  import { getFirestore, doc, onSnapshot, setDoc } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+  // ВАШ КОНФИГ
+  const firebaseConfig = {
+    apiKey: "AIzaSyDFJprB0uI03UD0_vhaxA7duDXVl5UmZaY",
+    authDomain: "district13-7cab1.firebaseapp.com",
+    projectId: "district13-7cab1",
+    storageBucket: "district13-7cab1.firebasestorage.app",
+    messagingSenderId: "678774932163",
+    appId: "1:678774932163:web:0c50f26f54cf7a65c35876"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+  const docRef = doc(db, "clanData", "teamsState");
+  const statusDot = document.getElementById('syncStatus');
+
+  let isReady = false;
+
+  // Слушаем изменения из облака
+  onSnapshot(docRef, (snap) => {
+    statusDot.className = 'status-dot online';
+    if (snap.exists()) {
+      const cloudData = snap.data();
+      if (window.updateFromCloud) {
+        window.updateFromCloud(cloudData);
+      }
+    } else {
+      if (window.getLocalData && !isReady) {
+        setDoc(docRef, window.getLocalData()).catch(console.error);
+      }
+    }
+    isReady = true;
+  }, (error) => {
+    statusDot.className = 'status-dot offline';
+    console.error("Ошибка синхронизации:", error);
+  });
+
+  // Функция отправки в облако
+  window.saveToCloud = async (data) => {
+    if (!isReady) return;
+    try {
+      await setDoc(docRef, data);
+    } catch (e) {
+      statusDot.className = 'status-dot offline';
+      console.error("Ошибка записи:", e);
+    }
+  };
+</script>
+
+<!-- Логика сайта -->
 <script>
-  // ===== Telegram =====
   const tg = window.Telegram?.WebApp;
   if (tg) {
-    tg.ready();
-    tg.expand();
+    tg.ready(); tg.expand();
     const p = tg.themeParams || {};
     document.documentElement.style.setProperty('--tg-theme-bg-color', p.bg_color || '#12151c');
     document.documentElement.style.setProperty('--tg-theme-text-color', p.text_color || '#e6e9ef');
@@ -231,7 +249,6 @@
 
   let pool = [...CLAN];
   let teams = [];
-  let isSyncing = false; // Защита от зацикливания
 
   const $pool = document.getElementById('pool');
   const $teams = document.getElementById('teams');
@@ -268,21 +285,16 @@
 
       const header = document.createElement('div');
       header.className = 'team-header';
-      
-      // Добавляем кнопку удаления тройки
       header.innerHTML = `
         <span>Тройка ${ti + 1}</span>
         <span class="count ${team.length >= TEAM_SIZE ? 'full' : ''}">${team.length}/${TEAM_SIZE}</span>
         <button class="delete-team-btn" title="Удалить тройку">✕</button>
       `;
       
-      // Обработчик удаления тройки
       header.querySelector('.delete-team-btn').addEventListener('click', (e) => {
         e.stopPropagation();
         if (confirm('Удалить эту тройку? Игроки вернутся в пул.')) {
-          // Возвращаем игроков в пул
           pool.push(...team);
-          // Удаляем тройку из массива
           teams.splice(ti, 1);
           render(); setupDropZones(); saveState();
         }
@@ -495,65 +507,50 @@
     return s.replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
   }
 
-  // ==========================================
-  // Синхронизация (Firebase + LocalStorage)
-  // ==========================================
-  
-  // Сохраняем локально и отправляем в облако
+  // === ИСПРАВЛЕНО ЗДЕСЬ ===
   function saveState() {
-    const data = { pool, teams };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    if (window.fbSync) {
-      window.fbSync.save(data);
-    }
+    // Firestore не любит массивы в массивах, поэтому оборачиваем тройки в объекты
+    const safeTeams = teams.map(t => ({ players: t }));
+    const data = { pool, teams: safeTeams, lastUpdate: Date.now() };
+    
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ pool, teams })); // локально храним как есть
+    if (window.saveToCloud) window.saveToCloud(data);
   }
 
-  // Загрузка локальных данных при старте (мгновенно)
   function loadLocalState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return false;
+      if (!raw) return;
       const data = JSON.parse(raw);
-      if (!Array.isArray(data.pool) || !Array.isArray(data.teams)) return false;
-      
-      pool = data.pool;
-      teams = data.teams;
-      return true;
-    } catch(e) { return false; }
+      if (Array.isArray(data.pool) && Array.isArray(data.teams)) {
+        pool = data.pool;
+        teams = data.teams;
+      }
+    } catch(e) {}
   }
 
-  // Инициализация
+  window.getLocalData = () => {
+    const safeTeams = teams.map(t => ({ players: t }));
+    return { pool, teams: safeTeams, lastUpdate: Date.now() };
+  };
+  
+  window.updateFromCloud = (cloudData) => {
+    // Достаем массивы из объектов обратно
+    const restoredTeams = cloudData.teams.map(obj => obj.players || obj);
+    
+    if (JSON.stringify(pool) !== JSON.stringify(cloudData.pool) || 
+        JSON.stringify(teams) !== JSON.stringify(restoredTeams)) {
+      pool = cloudData.pool;
+      teams = restoredTeams;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ pool, teams }));
+      render();
+      setupDropZones();
+    }
+  };
+
   loadLocalState();
   render();
   setupDropZones();
-
-  // Ждем, когда Firebase подключится
-  window.addEventListener('firebase-ready', () => {
-    // Подписываемся на изменения в базе (реалтайм)
-    window.fbSync.listen((cloudData) => {
-      // Если данные пришли из облака и они отличаются от локальных — обновляем
-      if (cloudData.pool && cloudData.teams) {
-        // Сравниваем JSON строки, чтобы не делать лишних перерисовок
-        if (JSON.stringify(pool) !== JSON.stringify(cloudData.pool) || 
-            JSON.stringify(teams) !== JSON.stringify(cloudData.teams)) {
-          
-          pool = cloudData.pool;
-          teams = cloudData.teams;
-          
-          // Сохраняем локально, чтобы при обрыве связи данные были актуальны
-          localStorage.setItem(STORAGE_KEY, JSON.stringify({ pool, teams }));
-          
-          render();
-          setupDropZones();
-        }
-      }
-    });
-  });
-
-  window.addEventListener('beforeunload', () => {
-    const data = { pool, teams };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  });
 </script>
 </body>
 </html>
